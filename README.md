@@ -1,73 +1,68 @@
 # Silicon Valley Info Radar
 
-一个面向硅谷一手采访/播客的 RSS 信息搜集系统 MVP：
+English | [简体中文](./README_CN.md)
 
-- 从精选 RSS 源抓取最新访谈、播客和发现型平台内容
-- 对音频内容调用 API 转写（whisper-1）
-- 生成不过度压缩、保留原汁原味的中文摘要与要点
-- 用本地 JSON 文件存储处理状态和结果（零原生依赖，冷启动瞬时）
-- 提供网页阅读界面，后续可平滑迁移到小程序形态
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![Node.js](https://img.shields.io/badge/Node.js-Express-green.svg)](https://nodejs.org/)
 
-> 📖 **本地 Agent 请先读 [`AGENTS.md`](AGENTS.md)**（项目结构与改动指南）；
-> 上线流程见 [`DEPLOY.md`](DEPLOY.md)。
+MVP that pulls curated Silicon Valley interview/podcast RSS feeds, optionally transcribes audio, writes Chinese digests that keep source flavor, and serves a local reading UI from a JSON store.
 
-## 快速开始
+## Quickstart
 
 ```bash
-cd info-radar
 npm install
 cp .env.example .env
-# 编辑 .env，填入 OPENAI_API_KEY
-npm run check        # 检查各 RSS 源连通性
-npm run ingest:dry   # 只抓取 RSS 元数据，不下载/转写（免 API）
-npm run ingest       # 处理最新高分音频：下载→转写→生成中文摘要
-npm run dev          # 打开网页阅读界面
+# set OPENAI_API_KEY for Whisper + OpenAI summaries (optional; text-only path works without it)
+npm run check        # RSS connectivity
+npm run ingest:dry   # fetch RSS metadata only (no download/transcribe)
+npm run ingest       # process latest high-score audio: download → transcribe → Chinese digest
+npm run dev          # reading UI (node src/server.js)
 ```
 
-## 数据流
+## Core flow
 
+```text
+sources.json
+  → src/ingest.js   RSS → score → (optional) Whisper → LLM digest
+  → data/store.json
+  → src/server.js + public/   web reader
 ```
-sources.json (信息源清单)
-   → src/ingest.js  抓 RSS → 打质量分 → 高分音频转写 → LLM 出摘要
-   → data/store.json 存储
-   → src/server.js + public/  网页阅读
-```
 
-## 关键文件
+## Notable files
 
-- `sources.json`：信息源清单，改这个文件即可增删源
-- `src/scoring.js`：质量打分规则，决定哪些内容值得花钱转写
-- `src/ai.js`：转写与摘要的 prompt（已强调"保留原味、不过度压缩"）
-- `src/ingest.js`：采集主流程，支持 `--limit=N --min-score=N --dry-run`
+| Path | Role |
+| --- | --- |
+| `sources.json` | Feed list — edit to add/remove sources |
+| `src/scoring.js` | Quality score that decides what is worth transcribing |
+| `src/ai.js` | Transcription + digest prompts |
+| `src/ingest.js` | Pipeline; flags `--limit=N --min-score=N --dry-run` |
+| `Dockerfile` | `node:20-slim`, `CMD node src/server.js` |
 
-## 每日自动化
+## Environment
 
-两种方式，按部署形态选一个：
+From `.env.example`:
 
-**方式一：系统 cron（推荐，最省心）** — 每天跑一次采集脚本：
+- `OPENAI_API_KEY` — required for Whisper audio; leave empty to skip audio sources and process text sources only
+- `LOOKBACK_DAYS` — default `14`
+- `SUMMARY_MODEL` — optional; must match backend prefix (`gpt-…` or `claude…`)
+- Summary backend preference: OpenAI when `OPENAI_API_KEY` is set; otherwise platform `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` if injected
+
+Daily ingest while the web server stays up:
 
 ```bash
-0 9 * * *  cd /path/to/info-radar && npm run ingest >> data/ingest.log 2>&1
+DAILY_INGEST=on
+DAILY_INGEST_HOUR=9
+DAILY_LIMIT=5
 ```
 
-**方式二：服务内置调度** — 让常驻的网页服务自己每天定时采集。设置环境变量后启动 `npm run dev`：
+On ephemeral preview hosts, prefer system cron + `npm run ingest` instead of in-process scheduling.
 
-```bash
-DAILY_INGEST=on          # 开启内置调度
-DAILY_INGEST_HOUR=9      # 每天几点（配合 TZ_OFFSET_MINUTES，默认北京时间 480）
-DAILY_LIMIT=5            # 每天最多成稿几条
-```
+## Design notes
 
-> 注意：内置调度只在服务持续运行时有效。若部署在会被回收的预览环境，请用方式一的系统 cron。
+- Store digests, quote snippets, and person/company/topic tags — not full transcripts as the primary artifact
+- Web-first reader; API-driven so a mini-program shell can reuse later
+- Agent/deploy notes: [`AGENTS.md`](./AGENTS.md), [`DEPLOY.md`](./DEPLOY.md) (unchanged)
 
-## 今日推送视图
+## License
 
-- 网页顶部「今日 N」实时显示当天成稿数量
-- 「今日新增」标签页只看当天推送的新文稿，带推送横幅
-- 接口：`GET /api/today` 返回当天成稿列表（供小程序端每日拉取推送）
-
-## 设计原则
-
-- 不整篇堆积转写稿，只保留足够上下文的摘要、原句摘录、人物/公司/话题标签
-- 优先跟踪 RSS，可扩展到 YouTube、Newsletter、发现型目录
-- 先做网页阅读，后续再封装小程序（阅读界面已是纯 API 驱动，套壳即可复用）
+MIT. See [LICENSE](./LICENSE).
